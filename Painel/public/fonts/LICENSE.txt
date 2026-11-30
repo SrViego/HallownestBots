@@ -1,0 +1,5 @@
+Cinzel — Copyright 2012 The Cinzel Project Authors (https://github.com/NDISCOVER/Cinzel)
+Cormorant Garamond — Copyright 2015 The Cormorant Project Authors (https://github.com/CatharsisFonts/Cormorant)
+
+Ambas sob a SIL Open Font License 1.1 — https://openfontlicense.org
+Subconjunto latino baixado do Google Fonts.
