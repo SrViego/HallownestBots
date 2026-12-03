@@ -15,9 +15,9 @@
  * Pra proteger contra perder o disco: aponte HALLOWNEST_BACKUP_DIR pra um pendrive/HD
  * externo ou pra uma pasta sincronizada com a nuvem.
  *
- * Nuvem (Proton Drive, via rclone): HALLOWNEST_BACKUP_REMOTE=proton:HallownestBots
+ * Nuvem (Proton Drive, via rclone): HALLOWNEST_BACKUP_REMOTE="Proton:Backups Hallownest (auto)"
  *   depois de cada backup local, copia a pasta nova pra lá e apaga as de lá com mais de
- *   $HALLOWNEST_BACKUP_REMOTE_DAYS dias (padrão 30). Configurar uma vez: `rclone config`
+ *   $HALLOWNEST_BACKUP_REMOTE_DAYS dias (padrão 30) — só pastas com nome de backup, nada mais. Configurar uma vez: `rclone config`
  *   (novo remote chamado "proton", tipo "protondrive").
  */
 
@@ -101,8 +101,10 @@ function uploadRemote() {
   }
   try {
     // apaga ficheiros com mais de N dias e depois as pastas que ficaram vazias
-    execFileSync('rclone', ['delete', REMOTE, '--min-age', `${REMOTE_DAYS}d`], { stdio: 'ignore', timeout: 5 * 60_000 });
-    execFileSync('rclone', ['rmdirs', REMOTE, '--leave-root'], { stdio: 'ignore', timeout: 5 * 60_000 });
+    // SÓ dentro de pastas com nome de backup (AAAA-MM-DD_HHMM) — nunca toca em mais nada da pasta
+    const onlyBackups = ['--include', '/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]_[0-9][0-9][0-9][0-9]/**'];
+    execFileSync('rclone', ['delete', REMOTE, '--min-age', `${REMOTE_DAYS}d`, ...onlyBackups], { stdio: 'ignore', timeout: 5 * 60_000 });
+    execFileSync('rclone', ['rmdirs', REMOTE, '--leave-root', ...onlyBackups], { stdio: 'ignore', timeout: 5 * 60_000 });
   } catch {
     console.error(`⚠ nuvem: não consegui limpar os backups antigos de ${REMOTE} (o envio de hoje deu certo)`);
   }
