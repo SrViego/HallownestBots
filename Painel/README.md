@@ -1,125 +1,108 @@
 # 🕯️ Painel Hallownest
 
-Interface web **local** que junta os três bots num lugar só.
+Interface web que junta os três bots (Hornet, Knight e Quirrel) num lugar só.
 
 ```sh
 cd ~/Documentos/HallownestBots/Painel
 npm start          # → http://127.0.0.1:7777
 npm run open       # idem, e abre o navegador
-PAINEL_PORT=8080 npm start
+npm test           # testes (node --test)
+npm run lint       # ESLint
 ```
 
-Sem dependências (só Node ≥ 20). Escuta **só em 127.0.0.1**.
+Sem dependências em tempo de execução (só Node ≥ 20); ESLint é só pra desenvolvimento.
 
-## O que faz
+## Onde ele escuta
+
+| Endereço | Quem acessa | O quê |
+|----------|-------------|-------|
+| `127.0.0.1:7777` | só este PC | painel completo |
+| `<tailscale>:7777` | só os teus aparelhos no Tailscale | painel completo (liga sozinho quando existe `tailscale0`; `PAINEL_TAILSCALE=0` desliga) |
+| `0.0.0.0:7778` | rede de casa / Tailscale | **só leitura**: overlays do OBS (contadores e pedidos) — `PAINEL_OVERLAY_PORT=0` desliga |
+
+O painel recusa qualquer `Host` que não seja um desses (proteção contra DNS rebinding) e pedidos POST de outras origens.
+**Nunca exponha o painel na internet**: ele liga/desliga processos e escreve tokens.
+
+## Abas
+
+### Ecos (todos)
+Logs ao vivo com as cores de cada bot, filtro, "só erros" e "rastros de erro" (esconde as pilhas Java/Node).
+Coluna da direita com o estado de cada bot (não fecha o que estiver aberto ao atualizar).
+
+- **Hornet:** convite (servidores reais quando ela está ligada), containers Docker, métricas do dia, SQLite.
+- **Knight:** token da Twitch (dias restantes, renovação automática), live, contadores `− / + / zerar`,
+  fila de pedidos (`✕` por pedido e **zerar pedidos** — funciona com ele ligado ou desligado), agradecimentos.
+- **Quirrel:** memória, notas, diário + conversa pelo navegador e botões rápidos.
+
+### Ajustes (todos)
+Formulário gerado de `src/schema.js`. Só as chaves do schema são escritas; o resto do `.env` fica intacto.
+Tokens e senhas **nunca** voltam ao navegador ("guardado"; vazio = manter). `.env` muda → **Renascer**.
+Inclui **Nome do bot** (vira o nome em todos os textos).
+
+### Servidores (Hornet)
+Configuração por servidor do Discord, estilo dashboard — vale **na hora**, sem reiniciar:
+visão geral (permissões da bot), boas-vindas e saída (mensagem própria com variáveis, prévia, DM, teste),
+cargos automáticos, níveis/XP (cargos por nível), comandos liga/desliga, comandos próprios, moderação automática,
+registro de eventos, punições (DM), **live na Twitch**, **cargos por reação**, **sorteios**, canais e extras.
+
+O painel fala com a API interna da Hornet (`127.0.0.1:7790`) com a senha `PANEL_API_TOKEN`, que ele mesmo gera
+no `Morgana/.env` — o navegador nunca vê essa senha.
+
+### Chat (Knight)
+Comandos nativos liga/desliga, comandos próprios (`data/commands.json`), moderação automática (palavras,
+bots de venda de viewers, links — com caixa de **testar mensagem**), mensagens automáticas, o que zerar
+**ao começar a live**, e o registro das ações (ao vivo). Grava em `LiveBot/data/chat-settings.json`;
+o Knight relê sozinho.
+
+## Detector de live
+
+`src/live-watch.js` pergunta à Twitch a cada minuto se o canal do Knight está ao vivo (com o token dele).
+Numa live **nova** (uma vez por live, mesmo se o painel reiniciar): zera o que o Knight pediu e manda a Hornet
+avisar no Discord (se ela estiver ligada). Com o Knight desligado, o painel também renova o token quando vence.
+Estado em `data/live.json` · `GET /api/live`.
+
+## Overlays do OBS (fonte de navegador, fundo transparente)
+
+- **Contadores:** `/overlay?c=morte` — monte o link em Knight → Ajustes → *Overlay animado*.
+  Parâmetros: `c=morte,win,hype` · `tema=pharloom` · `rotulo=0` · `jogo=1` · `dir=v` · `tam=1.5`.
+- **Fila de pedidos:** `/pedidos?n=3` — `n` (1–10) · `tema` · `tam` · `vazio=1` · `quem=0`.
+
+No outro PC use a porta **7778** (rede de casa: `http://192.168.0.9:7778/…`; Tailscale: `http://<nome>.ts.net:7778/…`).
+
+## Serviços (instalados neste PC)
+
+```sh
+systemctl --user status|restart hallownest-painel     # painel (sobe no login)
+journalctl --user -u hallownest-painel -f
+systemctl --user start hallownest-backup              # backup agora
+```
+
+Atalho "Painel Hallownest" no menu (`scripts/abrir.sh`). Pelo serviço, use **Descansar** no painel em vez de Ctrl+C.
+Em modo Docker a Hornet continua rodando se o painel fechar.
+
+## Backup
+
+`scripts/backup.js` — Hornet (SQLite consistente + `quick_check`), dados do Knight/Quirrel, painel e `.env`.
+Timer diário às 4h → `~/Backups/HallownestBots/AAAA-MM-DD_HHMM` (guarda 14) e, com `HALLOWNEST_BACKUP_REMOTE`,
+também na nuvem via **rclone** (aqui: Proton Drive, pasta `Backups Hallownest (auto)`, guarda 30 dias).
+A limpeza da nuvem só apaga pastas com nome de backup.
+
+Variáveis (`systemctl --user edit hallownest-backup`): `HALLOWNEST_BACKUP_DIR` · `_KEEP` · `_ENV=0` ·
+`_REMOTE` · `_REMOTE_DAYS`. O backup inclui os `.env` (tokens): pastas 700, ficheiros 600.
+
+## Código
 
 | | |
 |--|--|
-| ▶ / ■ / ↻ | inicia, para e reinicia cada bot (ou todos) |
-| Console | logs ao vivo com as cores do tema de cada bot, filtro e "só erros" |
-| Quirrel | conversa direto pelo navegador (+ atalhos `/oi` `/notas` `/foco 25`…) |
-| LiveBot | jogo atual, roteiro, mortes/wins, meta, fila de pedidos; a linha de status (`▸ ⏱ │ 🎮 │ 💀…`) vira uma barra fixa |
-| Morgana | métricas do dia (`data/metrics`), tamanho do SQLite, backups; modo **Node local** ou **Docker** (`docker compose up -d` / `down` + logs) |
-| `.env` | mostra se cada variável está definida — **nunca** os valores |
-| auto | marca um bot para iniciar junto com o painel |
+| `src/server.js` | HTTP + SSE, processos, Docker, rotas |
+| `src/bots.js` / `src/schema.js` / `src/settings.js` | bots, campos de Ajustes, leitura/escrita do `.env` |
+| `src/hornet.js` | ponte com a API interna da Hornet |
+| `src/knight.js` | validação do que vai pro Knight |
+| `src/live-watch.js` | detector de live + renovação do token |
+| `src/twitch-*.js` / `src/discord-app.js` | token da Twitch, convite do Discord |
+| `public/app.js` · `servers.js` · `chat.js` | front-end (sem framework) |
+| `public/overlay.html` · `pedidos.html` | overlays do OBS |
+| `scripts/backup.js` | backup |
 
-- Fechar o painel (Ctrl+C) para os bots em modo local. Em modo Docker a Morgana
-  continua rodando (é o `restart: unless-stopped` do compose).
-- Morgana em modo local não tem música, a menos que o Lavalink esteja rodando à parte.
-- Preferências (modo, auto) ficam em `Painel/data/painel.json`.
-- Abre num bot específico: `http://127.0.0.1:7777/#quirrel`
-
-## Serviço + atalho (já instalados neste PC)
-
-- `~/.config/systemd/user/hallownest-painel.service` — sobe o painel no login.
-  ```sh
-  systemctl --user status|restart|stop hallownest-painel
-  journalctl --user -u hallownest-painel -f
-  systemctl --user disable --now hallownest-painel   # desligar de vez
-  ```
-- `~/.local/share/applications/hallownest-painel.desktop` — "Painel Hallownest" no menu
-  (clique direito: atalhos pra Quirrel / LiveBot / Morgana). Usa `scripts/abrir.sh`,
-  que liga o serviço se ele estiver parado e abre o navegador.
-
-Se usar o painel pelo serviço, use o **Parar** do painel, não Ctrl+C:
-`systemctl --user stop` também para os bots locais com calma.
-
-## Temas
-
-Botão no topo: **Hallownest** (azul pálido, vazio) ou **Pharloom** (carmesim e seda dourada).
-Também por URL: `http://127.0.0.1:7777/?reino=pharloom#morgana`.
-Arte (brasão, emblemas, ornamentos) é própria; fontes Cinzel e Cormorant Garamond (SIL OFL) ficam em `public/fonts/`.
-
-## Ajustes (aba "Ajustes", todos os bots)
-
-Cada bot tem um formulário com as configurações dele — definido em `src/schema.js`
-(rótulo, ajuda, tipo, valores que o bot espera, mínimo/máximo).
-
-- Só as chaves do schema podem ser escritas; o resto do `.env` (comentários incluídos) fica intacto.
-- Tokens e senhas **nunca** voltam ao navegador: só aparece "guardado". Vazio = manter.
-- Bot sem `.env`? O primeiro "Salvar" cria a partir do `.env.example` (permissão 600).
-- Validação: IDs do Discord, URLs, números com mín./máx.; o token da Twitch é arrumado sozinho (`oauth:` / `&`).
-- `.env` → precisa **Renascer**. Cenas do OBS (LiveBot, `data/obs-scenes.json`) → valem na hora.
-- Links diretos: `#morgana:ajustes`, `#livebot:ajustes`, `#quirrel:ajustes`.
-
-Pra adicionar um campo novo: acrescenta em `src/schema.js` com o formato exato que o bot lê
-(ex.: `bool` com `on: '1'` ou `on: 'true'`).
-
-> O painel só escuta em 127.0.0.1. Mesmo com bots públicos, **não exponhas o painel** na internet:
-> ele liga/desliga processos e escreve tokens.
-
-## Token da Twitch (LiveBot)
-
-O card **Token da Twitch** mostra quantos dias faltam (pergunta ao `id.twitch.tv/oauth2/validate`
-a cada hora e sempre que o token muda; o token só vai pra Twitch). Fica amarelo com ≤ 7 dias,
-vermelho com ≤ 3 ou vencido — e o aviso aparece também na lista de bots. Em "como renovar" há
-o link de autorização já com o teu Client ID.
-
-## Contadores (LiveBot)
-
-Card **Contadores**: `−` / `+` / `zerar` pra mortes, wins e hype. Os comandos do chat continuam iguais.
-
-- LiveBot **ligado pelo painel** → a ordem vai pelo canal IPC do Node (sem porta de rede); vale na hora no chat e no OBS.
-- LiveBot **desligado** → grava direto em `LiveBot/data/state.json`.
-- LiveBot ligado **fora do painel** (terminal) → os botões não alcançam o bot; use o chat.
-
-**No OBS**: Ajustes → Cenas do OBS → *Contadores na tela*. Escolha uma fonte de texto pra cada contador e o
-formato (`{n}` = número, ex.: `💀 Mortes: {n}`). Atualiza ao conectar e a cada mudança (chat, painel, `!proximo`).
-Fica em `obs-scenes.json` → `counters`.
-
-## Overlay animado (fonte de navegador do OBS)
-
-`http://127.0.0.1:7777/overlay?c=morte` — contador animado (rola o número, treme e solta faíscas a cada morte).
-Monte o link em **LiveBot → Ajustes → Cenas do OBS → Overlay animado** (prévia ao vivo + "copiar link").
-
-No OBS: **Fontes → + → Navegador** → cola o link → largura/altura sugeridas pelo painel. Fundo transparente.
-
-Parâmetros: `c=morte,win,hype` · `tema=hallownest|pharloom` · `rotulo=0` · `jogo=1` · `dir=v` · `tam=1.5` · `r_morte=Quedas`.
-
-Lê `LiveBot/data/state.json` → funciona com o LiveBot ligado pelo painel **ou** pelo terminal.
-Só precisa do painel no ar (o serviço já sobe no login). Só entrega contadores e jogo — nada de logs nem `.env`.
-
-## Token da Twitch que se renova sozinho
-
-Card **Token da Twitch** → *ligar renovação automática* (uma vez só):
-Client Secret do app → **abrir autorização** (logado no bot) → cola o endereço da página de erro → **conectar**.
-O painel grava `TWITCH_OAUTH` + `TWITCH_REFRESH_TOKEN` (+ `TWITCH_CLIENT_SECRET`) e o LiveBot passa a renovar
-sozinho (`LiveBot/src/twitch-auth.js`: valida a cada 20 min, renova com < 1h). Pra desligar: apague o
-"Token de renovação" em Ajustes → Twitch → mais opções.
-
-## Convite da Morgana
-
-Card **Convite**: nome do app, em quantos servidores está, se é pública, se os acessos privilegiados estão
-ligados, botão **copiar convite** (permissões que a Morgana usa) e o passo a passo pra deixar pública.
-
-## Backup diário
-
-`Painel/scripts/backup.js` — Morgana (SQLite consistente + quick_check), dados do LiveBot/Quirrel, painel e `.env`.
-Timer `hallownest-backup.timer` (4h, `Persistent=true`) → `~/Backups/HallownestBots/AAAA-MM-DD_HHMM`, guarda 14.
-
-```sh
-systemctl --user start hallownest-backup     # backup agora
-systemctl --user edit hallownest-backup      # HALLOWNEST_BACKUP_DIR=/caminho/do/hd · _KEEP · _ENV=0
-```
-O backup inclui os `.env` (tokens) — pastas 700 / ficheiros 600. Pra proteger contra perder o disco,
-aponte `HALLOWNEST_BACKUP_DIR` pra um HD externo ou pasta sincronizada.
+Temas: **Hallownest** / **Pharloom** (botão no topo ou `?reino=pharloom`). Arte própria; fontes Cinzel e
+Cormorant Garamond (SIL OFL) em `public/fonts/`.
