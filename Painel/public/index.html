@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="pt-BR" data-realm="hallownest">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Painel Hallownest</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><circle cx='32' cy='34' r='16' fill='%230b1220' stroke='%23e8eef7' stroke-width='3'/><circle cx='32' cy='34' r='7' fill='%23e8eef7'/><path d='M18 22 C14 12 18 6 22 4 C21 11 23 16 26 20Z M46 22 C50 12 46 6 42 4 C43 11 41 16 38 20Z' fill='%23e8eef7'/></svg>">
+  <script>
+    try {
+      const r = new URLSearchParams(location.search).get('reino') || localStorage.getItem('painel.reino');
+      if (r) document.documentElement.dataset.realm = r;
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="motes" aria-hidden="true"></canvas>
+  <div class="fog" aria-hidden="true"></div>
+
+  <!-- símbolos (arte própria) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="ico-crest" viewBox="0 0 64 64">
+        <path d="M20 26C14 15 17 6 23 2c-1 9 2 15 6 19M44 26c6-11 3-20-3-24 1 9-2 15-6 19" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="32" cy="38" r="15" fill="none" stroke="currentColor" stroke-width="2.6"/>
+        <circle cx="32" cy="38" r="7" fill="currentColor" class="crest-core"/>
+        <path d="M10 40c-4 0-7 3-7 6M54 40c4 0 7 3 7 6M17 50c-3 4-3 8-1 11M47 50c3 4 3 8 1 11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" opacity=".6"/>
+      </symbol>
+      <!-- Morgana: agulha e fio -->
+      <symbol id="emb-morgana" viewBox="0 0 48 48">
+        <path d="M38 6 12 40" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+        <ellipse cx="36" cy="9" rx="2.2" ry="4" transform="rotate(37 36 9)" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M35 10C26 8 20 18 26 22s14-2 8 8-18 6-22 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity=".75"/>
+      </symbol>
+      <!-- LiveBot: lanterna -->
+      <symbol id="emb-livebot" viewBox="0 0 48 48">
+        <path d="M24 3v6M18 9h12" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M15 14c0-3 4-5 9-5s9 2 9 5v18c0 6-4 10-9 10s-9-4-9-10z" fill="none" stroke="currentColor" stroke-width="2.2"/>
+        <circle cx="24" cy="26" r="5" fill="currentColor"/>
+        <path d="M15 20h18M15 34h18" stroke="currentColor" stroke-width="1.4" opacity=".5"/>
+      </symbol>
+      <!-- Quirrel: pena de escrever -->
+      <symbol id="emb-quirrel" viewBox="0 0 48 48">
+        <path d="M40 4C26 8 14 20 10 40l4-2c2-6 6-12 12-16-4 6-7 10-8 15 10-4 18-14 22-33z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+        <path d="M10 40 6 45" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M18 30c6-8 12-14 18-20" stroke="currentColor" stroke-width="1.3" opacity=".6"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <header class="top">
+    <div class="brand">
+      <svg class="crest" aria-hidden="true"><use href="#ico-crest"/></svg>
+      <div>
+        <h1>Hallownest</h1>
+        <p class="sub"><span id="realmSub">Santuário dos bots</span> · <span id="conn">a ligar…</span></p>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div class="realm" role="group" aria-label="Tema">
+        <button class="realm-btn" data-realm="hallownest" title="Azul pálido, vazio">Hallownest</button>
+        <button class="realm-btn" data-realm="pharloom" title="Carmesim e seda dourada">Pharloom</button>
+      </div>
+      <button class="btn ghost" id="startAll" title="Iniciar todos os bots">Despertar todos</button>
+      <button class="btn ghost" id="stopAll" title="Parar todos os bots">Descansar todos</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <nav class="bots" id="botList" aria-label="Bots"></nav>
+
+    <section class="detail" id="detail" aria-live="polite">
+      <div class="detail-head frame">
+        <div class="title">
+          <span class="vessel" id="dDot"><i></i></span>
+          <svg class="emblem big" id="dEmblem" aria-hidden="true"><use href="#emb-quirrel"/></svg>
+          <div>
+            <h2 id="dName">—</h2>
+            <p class="sub" id="dSub"></p>
+          </div>
+        </div>
+        <div class="controls">
+          <label class="mode" id="modeWrap" hidden>
+            <span>modo</span>
+            <select id="dMode">
+              <option value="local">Node local</option>
+              <option value="docker">Docker</option>
+            </select>
+          </label>
+          <label class="toggle" title="Iniciar junto com o painel (só modo local)">
+            <input type="checkbox" id="dAuto"> <span>auto</span>
+          </label>
+          <button class="btn primary" id="dStart" title="Iniciar">Despertar</button>
+          <button class="btn" id="dRestart" title="Reiniciar">Renascer</button>
+          <button class="btn danger" id="dStop" title="Parar">Descansar</button>
+        </div>
+      </div>
+
+      <div class="statusline" id="dStatusLine" hidden></div>
+
+      <div class="tabs" id="tabs" role="tablist" hidden>
+        <button role="tab" class="tab" data-tab="ecos" aria-selected="true">Ecos</button>
+        <button role="tab" class="tab" data-tab="servidores" aria-selected="false" hidden>Servidores</button>
+        <button role="tab" class="tab" data-tab="chat" aria-selected="false" hidden>Chat</button>
+        <button role="tab" class="tab" data-tab="ajustes" aria-selected="false">Ajustes</button>
+      </div>
+
+      <div class="grid">
+        <form class="settings frame" id="settings" hidden autocomplete="off" novalidate>
+          <p class="set-banner" id="setBanner" hidden></p>
+          <div id="setGroups"></div>
+
+          <section class="set-group" id="obsScenes" hidden>
+            <h3>Cenas do OBS</h3>
+            <p class="note">Valem na hora, sem reiniciar. Teste a conexão pra escolher da lista.</p>
+            <div class="inline">
+              <button type="button" class="btn" id="obsTest">Testar conexão</button>
+              <span class="obs-result" id="obsResult" role="status"></span>
+            </div>
+            <div class="two">
+              <label class="field"><span>Cena do <code>!brb</code></span><input name="sc_brb" list="dlScenes" placeholder="BRB"></label>
+              <label class="field"><span>Cena ao <code>!voltar</code></span><input name="sc_live" list="dlScenes" placeholder="Live"></label>
+            </div>
+            <label class="field"><span>Fonte de texto com o jogo atual <i>(opcional)</i></span><input name="sc_text" list="dlText" placeholder="ex.: JogoAtual"></label>
+            <div class="set-sub">
+              <h4>Contadores na tela</h4>
+              <p class="note">Crie no OBS uma <b>fonte de texto</b> pra cada contador que quiser mostrar e escolha ela aqui. <code>{n}</code> vira o número. Atualiza sozinho com <code>!morte</code>, com os botões do painel e com o <code>!proximo</code>.</p>
+              <div class="ctr-cfg">
+                <span class="ctr-h"></span><span class="ctr-h">fonte de texto no OBS</span><span class="ctr-h">aparece como</span>
+                <span>💀 Mortes</span><input name="ct_morte_src" list="dlText" placeholder="ex.: Mortes" aria-label="Fonte do contador de mortes"><input name="ct_morte_fmt" placeholder="💀 {n}" maxlength="60" aria-label="Formato do contador de mortes">
+                <span>🏆 Wins</span><input name="ct_win_src" list="dlText" placeholder="(não mostrar)" aria-label="Fonte do contador de wins"><input name="ct_win_fmt" placeholder="🏆 {n}" maxlength="60" aria-label="Formato do contador de wins">
+                <span>🔥 Hype</span><input name="ct_hype_src" list="dlText" placeholder="(não mostrar)" aria-label="Fonte do contador de hype"><input name="ct_hype_fmt" placeholder="🔥 {n}" maxlength="60" aria-label="Formato do contador de hype">
+              </div>
+            </div>
+
+            <div class="set-sub" id="ovBuilder">
+              <h4>Overlay animado (fonte de navegador)</h4>
+              <p class="note">Um contador bonito que anima a cada morte. No OBS: <b>Fontes → + → Navegador</b>, cole o link abaixo, largura <b id="ovW">520</b> e altura <b id="ovH">110</b>. O fundo já é transparente.</p>
+              <div class="ov-opts">
+                <fieldset><legend>Mostrar</legend>
+                  <label class="toggle"><input type="checkbox" data-ov="c" value="morte" checked> mortes</label>
+                  <label class="toggle"><input type="checkbox" data-ov="c" value="win"> vitórias</label>
+                  <label class="toggle"><input type="checkbox" data-ov="c" value="hype"> hype</label>
+                  <label class="toggle"><input type="checkbox" data-ov="rotulo" checked> nome</label>
+                  <label class="toggle"><input type="checkbox" data-ov="jogo"> jogo atual</label>
+                </fieldset>
+                <label class="field"><span>Tema</span><select data-ov="tema"><option value="hallownest">Hallownest</option><option value="pharloom">Pharloom</option></select></label>
+                <label class="field"><span>Posição</span><select data-ov="dir"><option value="h">lado a lado</option><option value="v">empilhado</option></select></label>
+                <label class="field"><span>Tamanho <i id="ovTamV">1×</i></span><input type="range" data-ov="tam" min="0.5" max="2.5" step="0.1" value="1"></label>
+              </div>
+              <div class="ov-preview">
+                <iframe id="ovFrame" title="Prévia do overlay" src="about:blank"></iframe>
+              </div>
+              <div class="inline ov-demo">
+                <span class="muted">testar animação (só na prévia):</span>
+                <button type="button" class="btn small ghost" data-demo="morte" data-op="inc">+1 morte</button>
+                <button type="button" class="btn small ghost" data-demo="win" data-op="inc">+1 vitória</button>
+                <button type="button" class="btn small ghost" data-demo="hype" data-op="inc">+1 hype</button>
+                <button type="button" class="btn small ghost" data-demo="morte" data-op="reset">zerar</button>
+              </div>
+              <div class="inline">
+                <input id="ovUrl" readonly aria-label="Link do overlay" class="mono">
+                <button type="button" class="btn small" id="ovCopy">copiar link</button>
+              </div>
+            </div>
+
+            <div class="set-sub">
+              <h4>Fila de pedidos no OBS</h4>
+              <p class="note">Mostra os próximos pedidos do <code>!pedido</code> e atualiza sozinha. No OBS: <b>Fontes → + → Navegador</b>, largura <b>420</b>, altura <b>260</b>. Parâmetros: <code>n=3</code> (quantos), <code>tema=pharloom</code>, <code>tam=1.2</code>, <code>vazio=1</code> (mostrar "fila vazia"), <code>quem=0</code> (esconder quem pediu).</p>
+              <div class="inline">
+                <input id="pedUrl" readonly aria-label="Link da fila de pedidos" class="mono">
+                <button type="button" class="btn small" id="pedCopy">copiar link</button>
+              </div>
+              <p class="note">No outro PC use o endereço da rede: <code id="pedLan">http://IP-deste-PC:7778/pedidos?n=3</code></p>
+            </div>
+
+            <div class="set-sub">
+              <h4>Cena por jogo</h4>
+              <p class="note">Quando um mod usar <code>!setjogo</code> ou <code>!proximo</code>, o OBS troca pra essa cena.</p>
+              <div class="games" id="games"></div>
+              <button type="button" class="btn small ghost" id="addGame">+ jogo</button>
+            </div>
+            <datalist id="dlScenes"></datalist>
+            <datalist id="dlText"></datalist>
+          </section>
+
+          <div class="set-actions">
+            <span class="save-msg" id="saveMsg" role="status"></span>
+            <button type="button" class="btn ghost" id="setReset">Desfazer</button>
+            <button type="submit" class="btn primary" id="setSave">Salvar</button>
+          </div>
+        </form>
+
+        <div class="console-wrap frame">
+          <div class="console-bar">
+            <input type="search" id="filter" placeholder="procurar nos ecos…" aria-label="Filtrar logs">
+            <label class="toggle"><input type="checkbox" id="onlyErr"> <span>só erros</span></label>
+            <label class="toggle" title="Linhas 'at …' de rastros de erro"><input type="checkbox" id="showStack"> <span>rastros de erro</span></label>
+            <label class="toggle"><input type="checkbox" id="follow" checked> <span>seguir</span></label>
+            <button class="btn small ghost" id="clearLog">limpar</button>
+          </div>
+          <div class="console" id="console" tabindex="0"></div>
+          <form class="chat" id="chat" hidden>
+            <input id="chatInput" autocomplete="off" placeholder="Fala com o Quirrel… (/ajuda para comandos)">
+            <button class="btn primary" type="submit">Enviar</button>
+          </form>
+          <div class="quick" id="quick" hidden></div>
+        </div>
+        <section class="servers frame" id="servers" hidden>
+          <div class="srv-state" id="srvState"></div>
+          <div class="srv-shell" id="srvShell" hidden>
+            <div class="srv-top">
+              <div class="srv-picker" id="srvPicker" role="group" aria-label="Servidor"></div>
+              <button type="button" class="btn small ghost" id="srvReload" title="Recarregar canais, cargos e configurações">recarregar</button>
+            </div>
+            <div class="srv-main">
+              <nav class="srv-nav" id="srvNav" aria-label="Seções"></nav>
+              <div class="srv-col">
+                <div class="srv-body" id="srvBody"></div>
+                <div class="srv-save" id="srvSave">
+                  <span class="save-msg" id="srvSaveMsg" role="status">tudo salvo</span>
+                  <button type="button" class="btn ghost" id="srvUndoBtn" disabled>Desfazer</button>
+                  <button type="button" class="btn primary" id="srvSaveBtn" disabled>Salvar</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="servers frame" id="knight" hidden>
+          <div class="srv-shell">
+            <div class="srv-main">
+              <nav class="srv-nav" id="kNav" aria-label="Seções"></nav>
+              <div class="srv-col">
+                <div class="srv-body" id="kBody"></div>
+                <div class="srv-save" id="kSave">
+                  <span class="save-msg" id="kSaveMsg" role="status">tudo salvo</span>
+                  <button type="button" class="btn ghost" id="kUndoBtn" disabled>Desfazer</button>
+                  <button type="button" class="btn primary" id="kSaveBtn" disabled>Salvar</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <aside class="info" id="info"></aside>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+  <script src="servers.js"></script>
+  <script src="chat.js"></script>
+</body>
+</html>
