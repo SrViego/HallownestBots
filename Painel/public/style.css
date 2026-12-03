@@ -337,7 +337,7 @@ code { font-family: var(--mono); font-size: .85em; color: var(--pale); }
 }
 .chat input { font-style: normal; }
 .console {
-  flex: 1; overflow: auto; min-height: 240px;
+  flex: 1; overflow: auto; min-height: 140px;
   padding: 12px 14px;
   font: 12.5px/1.6 var(--mono);
   color: #d6d8dc;
@@ -357,8 +357,9 @@ code { font-family: var(--mono); font-size: .85em; color: var(--pale); }
 }
 .console .empty small { display: block; font-size: 14px; color: var(--faint); margin-top: 4px; }
 
-.chat { display: flex; gap: 10px; padding: 12px 14px; border-top: 1px solid var(--line); }
-.quick { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 14px 12px; }
+.chat { display: flex; gap: 10px; padding: 12px 14px; border-top: 1px solid var(--line); flex: none; }
+.quick { display: flex; gap: 6px; flex-wrap: nowrap; overflow-x: auto; padding: 0 14px 12px; flex: none; scrollbar-width: thin; scrollbar-color: var(--faint) transparent; }
+.quick .btn { flex: none; white-space: nowrap; }
 .quick .btn { font-family: var(--mono); text-transform: none; letter-spacing: 0; }
 
 /* ─────────── painel de info ─────────── */
