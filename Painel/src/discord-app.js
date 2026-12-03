@@ -80,4 +80,9 @@ function appStatus(env) {
   };
 }
 
-module.exports = { appStatus };
+/** Força nova consulta (ex.: a bot acabou de ligar — os intents com certeza mudaram). */
+function invalidate() {
+  if (cache) cache.at = 0;
+}
+
+module.exports = { appStatus, invalidate };

@@ -73,6 +73,10 @@ function tokenStatus(env) {
     clientMatch: s.clientId ? s.clientId === String(env.TWITCH_CLIENT_ID || '').trim() : null,
     missingScopes: s.scopes
       ? ['chat:read', 'chat:edit', 'moderator:read:followers'].filter((x) => !s.scopes.includes(x))
+      : [],
+    // permissões que só a moderação automática usa (não quebram o chat se faltarem)
+    missingModScopes: s.scopes
+      ? ['moderator:manage:banned_users', 'moderator:manage:chat_messages'].filter((x) => !s.scopes.includes(x))
       : []
   };
 }

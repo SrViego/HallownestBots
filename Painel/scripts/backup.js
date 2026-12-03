@@ -14,17 +14,25 @@
  * Mantém os últimos $HALLOWNEST_BACKUP_KEEP (padrão 14). Pastas 700, ficheiros 600.
  * Pra proteger contra perder o disco: aponte HALLOWNEST_BACKUP_DIR pra um pendrive/HD
  * externo ou pra uma pasta sincronizada com a nuvem.
+ *
+ * Nuvem (Proton Drive, via rclone): HALLOWNEST_BACKUP_REMOTE=proton:HallownestBots
+ *   depois de cada backup local, copia a pasta nova pra lá e apaga as de lá com mais de
+ *   $HALLOWNEST_BACKUP_REMOTE_DAYS dias (padrão 30). Configurar uma vez: `rclone config`
+ *   (novo remote chamado "proton", tipo "protondrive").
  */
 
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { createRequire } = require('node:module');
+const { execFileSync } = require('node:child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const DEST_ROOT = process.env.HALLOWNEST_BACKUP_DIR || path.join(os.homedir(), 'Backups', 'HallownestBots');
 const KEEP = Math.max(1, Number(process.env.HALLOWNEST_BACKUP_KEEP) || 14);
 const WITH_ENV = process.env.HALLOWNEST_BACKUP_ENV !== '0';
+const REMOTE = (process.env.HALLOWNEST_BACKUP_REMOTE || '').trim();
+const REMOTE_DAYS = Math.max(1, Number(process.env.HALLOWNEST_BACKUP_REMOTE_DAYS) || 30);
 
 const pad = (n) => String(n).padStart(2, '0');
 const d = new Date();
@@ -79,6 +87,27 @@ async function backupSqlite() {
   manifest.push(`Morgana/morgana.db  ${fs.statSync(to).size} B  (quick_check ok)`);
 }
 
+/** Copia a pasta de hoje pra nuvem (rclone) e limpa as antigas de lá. */
+function uploadRemote() {
+  const target = `${REMOTE.replace(/\/$/, '')}/${stamp}`;
+  try {
+    execFileSync('rclone', ['copy', dest, target, '--retries', '3', '--low-level-retries', '5'], { stdio: ['ignore', 'ignore', 'pipe'], timeout: 15 * 60_000 });
+    console.log(`☁ Enviado pra ${target}`);
+  } catch (err) {
+    failed += 1;
+    const why = err.code === 'ENOENT' ? 'rclone não instalado' : String(err.stderr || err.message).trim().split('\n').pop();
+    console.error(`✗ nuvem (${REMOTE}): ${why}`);
+    return;
+  }
+  try {
+    // apaga ficheiros com mais de N dias e depois as pastas que ficaram vazias
+    execFileSync('rclone', ['delete', REMOTE, '--min-age', `${REMOTE_DAYS}d`], { stdio: 'ignore', timeout: 5 * 60_000 });
+    execFileSync('rclone', ['rmdirs', REMOTE, '--leave-root'], { stdio: 'ignore', timeout: 5 * 60_000 });
+  } catch {
+    console.error(`⚠ nuvem: não consegui limpar os backups antigos de ${REMOTE} (o envio de hoje deu certo)`);
+  }
+}
+
 function rotate() {
   const dirs = fs
     .readdirSync(DEST_ROOT, { withFileTypes: true })
@@ -129,6 +158,7 @@ function rotate() {
   );
   const removed = rotate();
   console.log(`✓ Backup em ${dest} (${manifest.length} itens${removed ? `, ${removed} antigo(s) apagado(s)` : ''})`);
+  if (REMOTE) uploadRemote();
   if (failed) process.exitCode = 1;
 })().catch((err) => {
   console.error(`✗ backup: ${err.message}`);

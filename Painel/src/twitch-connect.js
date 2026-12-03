@@ -17,7 +17,14 @@ const { setEnvValues } = require('./settings');
 
 const ENV = path.join(ROOT, 'LiveBot', '.env');
 const REDIRECT = 'https://localhost';
-const SCOPES = ['chat:read', 'chat:edit', 'moderator:read:followers'];
+// moderação automática do Knight precisa de banir/dar timeout e apagar mensagens
+const SCOPES = [
+  'chat:read',
+  'chat:edit',
+  'moderator:read:followers',
+  'moderator:manage:banned_users',
+  'moderator:manage:chat_messages'
+];
 const STATE_TTL = 15 * 60 * 1000;
 const states = new Map(); // state → criado em
 

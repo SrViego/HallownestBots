@@ -100,6 +100,8 @@
 
       <div class="tabs" id="tabs" role="tablist" hidden>
         <button role="tab" class="tab" data-tab="ecos" aria-selected="true">Ecos</button>
+        <button role="tab" class="tab" data-tab="servidores" aria-selected="false" hidden>Servidores</button>
+        <button role="tab" class="tab" data-tab="chat" aria-selected="false" hidden>Chat</button>
         <button role="tab" class="tab" data-tab="ajustes" aria-selected="false">Ajustes</button>
       </div>
 
@@ -163,6 +165,16 @@
             </div>
 
             <div class="set-sub">
+              <h4>Fila de pedidos no OBS</h4>
+              <p class="note">Mostra os próximos pedidos do <code>!pedido</code> e atualiza sozinha. No OBS: <b>Fontes → + → Navegador</b>, largura <b>420</b>, altura <b>260</b>. Parâmetros: <code>n=3</code> (quantos), <code>tema=pharloom</code>, <code>tam=1.2</code>, <code>vazio=1</code> (mostrar "fila vazia"), <code>quem=0</code> (esconder quem pediu).</p>
+              <div class="inline">
+                <input id="pedUrl" readonly aria-label="Link da fila de pedidos" class="mono">
+                <button type="button" class="btn small" id="pedCopy">copiar link</button>
+              </div>
+              <p class="note">No outro PC use o endereço da rede: <code id="pedLan">http://IP-deste-PC:7778/pedidos?n=3</code></p>
+            </div>
+
+            <div class="set-sub">
               <h4>Cena por jogo</h4>
               <p class="note">Quando um mod usar <code>!setjogo</code> ou <code>!proximo</code>, o OBS troca pra essa cena.</p>
               <div class="games" id="games"></div>
@@ -183,6 +195,7 @@
           <div class="console-bar">
             <input type="search" id="filter" placeholder="procurar nos ecos…" aria-label="Filtrar logs">
             <label class="toggle"><input type="checkbox" id="onlyErr"> <span>só erros</span></label>
+            <label class="toggle" title="Linhas 'at …' de rastros de erro"><input type="checkbox" id="showStack"> <span>rastros de erro</span></label>
             <label class="toggle"><input type="checkbox" id="follow" checked> <span>seguir</span></label>
             <button class="btn small ghost" id="clearLog">limpar</button>
           </div>
@@ -193,11 +206,48 @@
           </form>
           <div class="quick" id="quick" hidden></div>
         </div>
+        <section class="servers frame" id="servers" hidden>
+          <div class="srv-state" id="srvState"></div>
+          <div class="srv-shell" id="srvShell" hidden>
+            <div class="srv-top">
+              <div class="srv-picker" id="srvPicker" role="group" aria-label="Servidor"></div>
+              <button type="button" class="btn small ghost" id="srvReload" title="Recarregar canais, cargos e configurações">recarregar</button>
+            </div>
+            <div class="srv-main">
+              <nav class="srv-nav" id="srvNav" aria-label="Seções"></nav>
+              <div class="srv-col">
+                <div class="srv-body" id="srvBody"></div>
+                <div class="srv-save" id="srvSave">
+                  <span class="save-msg" id="srvSaveMsg" role="status">tudo salvo</span>
+                  <button type="button" class="btn ghost" id="srvUndoBtn" disabled>Desfazer</button>
+                  <button type="button" class="btn primary" id="srvSaveBtn" disabled>Salvar</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="servers frame" id="knight" hidden>
+          <div class="srv-shell">
+            <div class="srv-main">
+              <nav class="srv-nav" id="kNav" aria-label="Seções"></nav>
+              <div class="srv-col">
+                <div class="srv-body" id="kBody"></div>
+                <div class="srv-save" id="kSave">
+                  <span class="save-msg" id="kSaveMsg" role="status">tudo salvo</span>
+                  <button type="button" class="btn ghost" id="kUndoBtn" disabled>Desfazer</button>
+                  <button type="button" class="btn primary" id="kSaveBtn" disabled>Salvar</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
         <aside class="info" id="info"></aside>
       </div>
     </section>
   </main>
 
   <script src="app.js"></script>
+  <script src="servers.js"></script>
+  <script src="chat.js"></script>
 </body>
 </html>

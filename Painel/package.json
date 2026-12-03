@@ -1,15 +1,22 @@
 {
   "name": "hallownest-painel",
   "version": "1.0.0",
-  "description": "Painel web local unificado dos Hallownest Bots (Morgana, LiveBot, Quirrel).",
+  "description": "Painel web local unificado dos Hallownest Bots (Hornet, Knight, Quirrel).",
   "main": "src/server.js",
   "private": true,
   "scripts": {
     "start": "node src/server.js",
     "open": "node src/server.js --open",
-    "check": "node --check src/server.js && node --check src/bots.js && node --check public/app.js"
+    "check": "node --check src/server.js && node --check src/bots.js && node --check public/app.js",
+    "lint": "eslint .",
+    "test": "node --test test/*.test.js"
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.0"
   }
 }

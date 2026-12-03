@@ -57,6 +57,12 @@ function envCheck(dir, required, optional = []) {
   return { exists: true, items, env };
 }
 
+/** Nome escolhido no painel (BOT_NAME no .env do bot) ou o padrão. */
+function botName(dir, fallback) {
+  const v = (parseEnv(path.join(dir, '.env')) || {}).BOT_NAME;
+  return (v && v.trim().slice(0, 32)) || fallback;
+}
+
 function fileSize(p) {
   try {
     return fs.statSync(p).size;
@@ -77,7 +83,6 @@ const morganaDir = path.join(ROOT, 'Morgana');
 function morganaInfo() {
   const dataDir = path.join(morganaDir, 'data');
   const check = envCheck(morganaDir, ['DISCORD_TOKEN'], [
-    'LAVALINK_PASSWORD',
     'POKEMON_CHANNEL_ID',
     'BAKERY_CHANNEL_ID',
     'WELCOME_CHANNEL_ID'
@@ -146,8 +151,6 @@ function morganaInfo() {
     /* sem métricas */
   }
 
-  const jar = fs.existsSync(path.join(morganaDir, 'lavalink', 'Lavalink.jar'));
-
   return {
     env: check,
     app: appStatus(env),
@@ -155,11 +158,6 @@ function morganaInfo() {
       size: fileSize(path.join(dataDir, 'morgana.db')) + fileSize(path.join(dataDir, 'morgana.db-wal')),
       backups: backups.length,
       lastBackup: backups[backups.length - 1] || null
-    },
-    lavalink: {
-      host: env.LAVALINK_HOST || '127.0.0.1',
-      port: env.LAVALINK_PORT || '2333',
-      jar
     },
     metrics
   };
@@ -184,7 +182,7 @@ function liveInfo() {
     ? 'https://id.twitch.tv/oauth2/authorize?response_type=token' +
       `&client_id=${encodeURIComponent(clientId)}` +
       '&redirect_uri=https://localhost' +
-      '&scope=chat:read+chat:edit+moderator:read:followers' +
+      '&scope=chat:read+chat:edit+moderator:read:followers+moderator:manage:banned_users+moderator:manage:chat_messages' +
       '&force_verify=true'
     : null;
   return {
@@ -257,9 +255,11 @@ function quirrelInfo() {
 const BOTS = [
   {
     id: 'morgana',
-    name: 'Morgana',
+    get name() {
+      return botName(morganaDir, 'Morgana');
+    },
     kind: 'Discord',
-    blurb: 'Economia, padaria, Pokémon, música',
+    blurb: 'Economia, padaria, Pokémon, moderação',
     accent: '#E7644D',
     dir: morganaDir,
     cmd: ['node', ['src/index.js']],
@@ -270,7 +270,9 @@ const BOTS = [
   },
   {
     id: 'livebot',
-    name: 'LiveBot',
+    get name() {
+      return botName(liveDir, 'LiveBot');
+    },
     kind: 'Twitch',
     blurb: 'Chat multi-jogo + OBS',
     accent: '#A78BFA',
@@ -286,7 +288,9 @@ const BOTS = [
   },
   {
     id: 'quirrel',
-    name: 'Quirrel',
+    get name() {
+      return botName(quirrelDir, 'Quirrel');
+    },
     kind: 'Companhia',
     blurb: 'Conversa, notas, diário, foco',
     accent: '#7FC18A',

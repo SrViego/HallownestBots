@@ -183,7 +183,12 @@ function renderHead() {
   if (b.statusLine) sl.innerHTML = ansiToHtml(b.statusLine);
 
   $('#tabs').hidden = !b.hasSettings;
+  const srvTab = document.querySelector('.tab[data-tab="servidores"]');
+  srvTab.hidden = b.id !== 'morgana';
   if (!b.hasSettings && state.tab !== 'ecos') showTab('ecos');
+  if (b.id !== 'morgana' && state.tab === 'servidores') showTab('ecos');
+  document.querySelector('.tab[data-tab="chat"]').hidden = b.id !== 'livebot';
+  if (b.id !== 'livebot' && state.tab === 'chat') showTab('ecos');
 
   const chat = $('#chat');
   chat.hidden = !b.interactive;
@@ -214,21 +219,23 @@ function envCard(env) {
   }${rows}<p class="note">Os valores nunca saem do PC nem aparecem aqui.</p></div>`;
 }
 
-function inviteCard(a) {
+function inviteCard(a, name = 'o bot', live = null) {
   if (!a || a.state === 'missing') return '';
   if (a.state === 'checking') return '<div class="card"><h3>Convite</h3><p class="note">perguntando ao Discord…</p></div>';
   if (a.state === 'invalid') {
-    return '<div class="card token bad"><h3>Convite</h3><p class="note bad">O Discord recusou o token da Morgana. Gere outro no Developer Portal → Bot → Reset Token e cole em Ajustes.</p></div>';
+    return `<div class="card token bad"><h3>Convite</h3><p class="note bad">O Discord recusou o token da ${esc(name)}. Gere outro no Developer Portal → Bot → Reset Token e cole em Ajustes.</p></div>`;
   }
   if (a.state !== 'ok') return `<div class="card"><h3>Convite</h3><p class="note">Não deu pra falar com o Discord (${esc(a.error)}).</p></div>`;
-  const off = a.intents.filter((i) => !i.on);
+  // conectada agora = os intents com certeza estão ligados (o Discord recusa a conexão sem eles)
+  const off = live?.ready ? [] : a.intents.filter((i) => !i.on);
+  if (live?.ready) a = { ...a, guilds: live.guilds };
   return `<div class="card"><h3>Convite</h3>
     <dl class="kv">
       <dt>App</dt><dd>${esc(a.name)}</dd>
       <dt>Servidores</dt><dd>${a.guilds ?? '—'}</dd>
       <dt>Público</dt><dd>${a.botPublic ? '✓ qualquer um pode adicionar' : '<span class="muted">só você</span>'}</dd>
     </dl>
-    ${off.length ? `<p class="note bad">⚠ Desligado no portal: ${off.map((i) => esc(i.name)).join(' · ')} — a Morgana precisa.</p>` : ''}
+    ${off.length ? `<p class="note bad">⚠ Desligado no portal: ${off.map((i) => esc(i.name)).join(' · ')} — a ${esc(name)} precisa.</p>` : ''}
     ${a.requireCodeGrant ? '<p class="note bad">⚠ "Requires OAuth2 Code Grant" está ligado — desligue, senão o convite falha.</p>' : ''}
     <div class="inline" style="margin-top:10px">
       <button type="button" class="btn small" data-copy="${esc(a.inviteUrl)}">copiar convite</button>
@@ -239,7 +246,7 @@ function inviteCard(a) {
         <li>Abra o portal → aba <b>Bot</b>.</li>
         <li>Ligue <b>Public Bot</b>. Deixe <b>Requires OAuth2 Code Grant</b> desligado.</li>
         <li>Em <b>Privileged Gateway Intents</b>, ligue <b>Server Members</b> e <b>Message Content</b>.</li>
-        <li>Salve. Quem tiver o link de convite pode adicionar a Morgana; cada servidor configura os canais com <code>!config</code>.</li>
+        <li>Salve. Quem tiver o link de convite pode adicionar a ${esc(name)}; cada servidor configura os canais com <code>!config</code>.</li>
         <li>Pra os comandos <code>/</code> aparecerem em todo servidor: Ajustes → Discord → registrar <b>global</b>.</li>
       </ol>
       <p class="note">Acima de 100 servidores o Discord pede verificação do bot e aprovação desses dois acessos.</p>
@@ -266,12 +273,10 @@ function infoMorgana(b) {
         ${m.lastReady ? `<p class="note">Último login: ${esc(m.lastReady.detail || '')} · há ${ago(m.lastReady.t)}</p>` : ''}
       </div>`
     : '<div class="card"><h3>Métricas</h3><p class="note">Sem métricas ainda.</p></div>';
-  return `${inviteCard(i.app)}${docker}${metrics}
+  return `${inviteCard(i.app, b.name, b.status === 'running' ? i.live : null)}${docker}${metrics}
     <div class="card"><h3>Dados</h3><dl class="kv">
       <dt>SQLite</dt><dd>${bytes(i.db?.size)}</dd>
       <dt>Backups</dt><dd>${i.db?.backups ?? 0}</dd>
-      <dt>Lavalink</dt><dd>${esc(i.lavalink?.host || '')}:${esc(i.lavalink?.port || '')}</dd>
-      <dt>Lavalink.jar</dt><dd>${i.lavalink?.jar ? 'presente' : '<span class="muted">ausente (usa Docker)</span>'}</dd>
     </dl></div>
     ${envCard(i.env)}`;
 }
@@ -318,7 +323,7 @@ function tokenCard(t) {
   const renew = t?.renewUrl
     ? `<a class="btn small ghost" href="${esc(t.renewUrl)}" target="_blank" rel="noopener noreferrer">gerar token novo</a>`
     : '';
-  const showRenew = (v.cls !== 'ok' || issues.length) && !t?.autoRenew;
+  const showRenew = (v.cls !== 'ok' || issues.length || t?.missingModScopes?.length) && !t?.autoRenew;
   const auto = t?.autoRenew
     ? ''
     : `<details class="renew auto"><summary>✦ ligar renovação automática</summary>
@@ -335,6 +340,7 @@ function tokenCard(t) {
   return `<div class="card token ${v.cls}"><h3>Token da Twitch</h3>
     <div class="token-row"><b class="token-days">${esc(v.big)}</b><span>${esc(v.small)}${t?.login ? `<br><i>conta ${esc(t.login)}</i>` : ''}</span></div>
     ${issues.length ? `<p class="note bad">⚠ ${issues.join(' · ')}</p>` : ''}
+    ${t?.state === 'ok' && t.missingModScopes?.length ? '<p class="note warnbox">🛡 Pra moderação automática (aba Chat) funcionar, autorize de novo: o token atual não pode banir nem apagar mensagens.</p>' : ''}
     ${renew ? `<details class="renew" ${showRenew ? 'open' : ''}><summary>como renovar</summary>
       <ol class="steps">
         <li>Abra o link <b>logado na conta ${esc(t.bot || 'do bot')}</b> (aba anônima ajuda).</li>
@@ -390,7 +396,10 @@ function infoLive(b) {
       <div class="bar"><i style="width:${pct}%"></i></div></div>` : ''}
     <div class="card"><h3>Pedidos (${s.requests?.length || 0})</h3>${
       s.requests?.length
-        ? `<ul class="list">${s.requests.map((r) => `<li><span>${esc(r.text)}</span><span class="m">${esc(r.user)}</span></li>`).join('')}</ul>`
+        ? `<ul class="list req-list">${s.requests
+            .map((r) => `<li><span>${esc(r.text)}</span><span class="m">${esc(r.user)}<button type="button" class="req-x" data-req="remove" data-at="${Number(r.at) || 0}" title="tirar este pedido" aria-label="tirar o pedido ${esc(r.text)}">✕</button></span></li>`)
+            .join('')}</ul>
+          <div class="inline" style="margin-top:10px"><button type="button" class="btn small ghost" data-req="clear">zerar pedidos</button></div>`
         : '<p class="note">Fila vazia.</p>'
     }</div>
     ${thanks.length ? `<div class="card"><h3>Agradecimentos</h3><dl class="kv">${thanks.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl></div>` : ''}
@@ -435,18 +444,34 @@ function renderInfo() {
         : b.id === 'quirrel'
           ? infoQuirrel(b)
           : envCard(b.info?.env);
-  if (el.innerHTML !== html) el.innerHTML = html;
+  if (el.innerHTML === html) return;
+  // não redesenhar no meio da digitação (ex.: Client Secret / código da Twitch)
+  if (el.contains(document.activeElement) && document.activeElement.matches('input, textarea, select')) return;
+  // guarda o que estava aberto/digitado: o redesenho a cada 5 s fechava os <details> ("como deixar pública"…)
+  const key = (d) => d.querySelector('summary')?.textContent.trim();
+  const was = new Map([...el.querySelectorAll('details')].map((d) => [key(d), d.open]));
+  const typed = new Map([...el.querySelectorAll('input[class]')].filter((i) => i.value).map((i) => [i.className, i.value]));
+  const scroll = el.scrollTop;
+  el.innerHTML = html;
+  for (const d of el.querySelectorAll('details')) {
+    if (was.has(key(d))) d.open = was.get(key(d));
+  }
+  for (const i of el.querySelectorAll('input[class]')) if (typed.has(i.className)) i.value = typed.get(i.className);
+  el.scrollTop = scroll;
 }
 
-const QUICK = ['/oi', '/status', '/notas', '/citacao', '/mapa', '/foco 25', '/foco off', '/historico'];
+const QUICK = ['/oi', '/status', '/notas', '/humor semana', '/lembretes', '/citacao', '/mapa', '/foco 25', '/foco off', '/historico'];
 function renderQuick() {
   $('#quick').innerHTML = QUICK.map((c) => `<button class="btn small ghost" data-cmd="${esc(c)}">${esc(c)}</button>`).join('');
 }
 
 /* ─────────────────────────── console ─────────────────────────── */
 
+/* pilha de erro do Java (Lavalink): "… |     at com.x.Y(Z.java:1)" / "… common frames omitted" */
+const STACK = /\|\s+(?:at [\w$.<>/-]+\(|\.\.\. \d+ (?:common frames omitted|more)|Caused by: |Suppressed: )|^[\w.-]+\s+\|\s*$/;
 function lineMatches(l) {
   const f = $('#filter').value.trim().toLowerCase();
+  if (!$('#showStack').checked && STACK.test(l.text)) return false;
   if ($('#onlyErr').checked && l.stream !== 'err' && !/erro|error|✗|fail/i.test(l.text)) return false;
   if (f && !stripAnsi(l.text).toLowerCase().includes(f)) return false;
   return true;
@@ -514,13 +539,21 @@ async function loadAllLogs() {
 
 function select(id) {
   const changed = state.selected !== id;
+  if (changed && state.tab === 'servidores' && typeof confirmLeave === 'function') {
+    if (!confirmLeave()) return;
+    if (id !== 'morgana' && SRV.detail) SRV.draft = JSON.parse(JSON.stringify(SRV.detail.settings));
+  }
+  if (changed && state.tab === 'chat' && typeof knConfirmLeave === 'function') {
+    if (!knConfirmLeave()) return;
+    if (id !== 'livebot' && KN.orig) KN.draft = JSON.parse(JSON.stringify(KN.orig));
+  }
   state.selected = id;
   if (changed && state.tab === 'ajustes') {
     if (state.bots.get(id)?.hasSettings) loadSettings();
     else showTab('ecos');
   }
   localSet('painel.sel', id);
-  history.replaceState(null, '', `#${id}`);
+  history.replaceState(null, '', `#${id}${state.tab === 'ecos' ? '' : `:${state.tab}`}`);
   renderList();
   renderHead();
   renderInfo();
@@ -574,6 +607,10 @@ function connect() {
     if (!b) return;
     b.statusLine = d.line;
     if (d.bot === state.selected) renderHead();
+  });
+  es.addEventListener('modlog', (e) => {
+    const d = JSON.parse(e.data);
+    if (typeof knModlog === 'function') knModlog(d.entry);
   });
   es.addEventListener('counters', (e) => {
     const d = JSON.parse(e.data);
@@ -629,14 +666,26 @@ const form = $('#settings');
 let current = null; // { botId, fields: Map(key → {f, el, orig}), secrets: Map(key → {set, clear}) }
 
 function showTab(t) {
+  if (state.tab === 'servidores' && t !== 'servidores' && typeof confirmLeave === 'function' && !confirmLeave()) return;
+  if (state.tab === 'chat' && t !== 'chat' && typeof knConfirmLeave === 'function' && !knConfirmLeave()) return;
   state.tab = t;
   document.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === t)));
   form.hidden = t !== 'ajustes';
-  $('.console-wrap').hidden = t === 'ajustes';
+  $('.console-wrap').hidden = t !== 'ecos';
+  $('#servers').hidden = t !== 'servidores';
+  $('#knight').hidden = t !== 'chat';
+  const wide = t === 'servidores' || t === 'chat';
+  $('#info').hidden = wide;
+  document.querySelector('.grid').classList.toggle('wide', wide);
+  const b = state.bots.get(state.selected);
+  if (b) history.replaceState(null, '', `#${b.id}${t === 'ecos' ? '' : `:${t}`}`);
   if (t === 'ajustes') loadSettings();
+  else if (t === 'servidores') loadServers();
+  else if (t === 'chat') loadChat();
   else renderConsole();
 }
 document.querySelectorAll('.tab').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+$('#showStack').onchange = () => renderConsole();
 
 function setMsg(el, text, kind = '') {
   el.className = `${el.id === 'obsResult' ? 'obs-result' : 'save-msg'} ${kind}`;
@@ -951,6 +1000,17 @@ form.onsubmit = async (e) => {
   }
 };
 
+/* ── link do overlay da fila de pedidos ── */
+$('#pedUrl').value = `${location.origin}/pedidos?n=3`;
+$('#pedCopy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($('#pedUrl').value);
+    $('#pedCopy').textContent = 'copiado ✓';
+  } catch {
+    prompt('Copie o link:', $('#pedUrl').value);
+  }
+};
+
 /* ─────────────────────────── reinos (tema) ─────────────────────────── */
 
 const REALM_SUB = { hallownest: 'Santuário dos bots', pharloom: 'A cidadela da seda' };
@@ -1131,6 +1191,22 @@ document.addEventListener('click', async (e) => {
   }
 });
 
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-req]');
+  if (!btn) return;
+  const op = btn.dataset.req;
+  const n = state.bots.get('livebot')?.info?.state?.requests?.length || 0;
+  if (op === 'clear' && !confirm(`Zerar a fila de pedidos (${n})?`)) return;
+  btn.disabled = true;
+  try {
+    await api('/api/bots/livebot/requests', { op, at: Number(btn.dataset.at) || undefined });
+    await refreshBots();
+  } catch (err) {
+    alert(err.message);
+    btn.disabled = false;
+  }
+});
+
 document.addEventListener('click', (e) => {
   const cmd = e.target.closest('[data-cmd]')?.dataset.cmd;
   if (!cmd) return;
@@ -1140,7 +1216,7 @@ document.addEventListener('click', (e) => {
 });
 
 window.addEventListener('hashchange', () => {
-  const id = location.hash.slice(1);
+  const id = location.hash.slice(1).split(':')[0];
   if (state.bots.has(id) && id !== state.selected) select(id);
 });
 
@@ -1151,6 +1227,8 @@ renderQuick();
 refreshBots()
   .then(() => {
     if (location.hash.endsWith(':ajustes') && state.bots.get(state.selected)?.hasSettings) showTab('ajustes');
+    if (location.hash.endsWith(':servidores') && state.selected === 'morgana') showTab('servidores');
+    if (location.hash.endsWith(':chat') && state.selected === 'livebot') showTab('chat');
     return loadAllLogs();
   })
   .catch(() => {});

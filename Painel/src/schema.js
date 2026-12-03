@@ -10,7 +10,7 @@
  *   snowflake ID do Discord (ou lista separada por vírgula se `multi`)
  *   url       http(s):// (ou ws:// se `ws`)
  *
- * `keepEmpty`: vazio é um valor real (ex.: MUSIC_FALLBACK_SOURCE= desliga) — não comenta a linha.
+ * `keepEmpty`: vazio é um valor real (ex.: uma opção que desliga com valor vazio) — não comenta a linha.
  * `normalize`: limpeza antes de gravar.
  */
 
@@ -27,6 +27,7 @@ const SCHEMA = {
       id: 'discord',
       title: 'Discord',
       fields: [
+        { key: 'BOT_NAME', type: 'text', label: 'Nome do bot', max: 32, placeholder: 'Morgana', help: 'Como ela se chama nos textos e no painel. O nome de usuário no Discord muda no portal. Reinicia o bot pra valer.' },
         {
           key: 'DISCORD_TOKEN', type: 'secret', required: true, label: 'Token do bot',
           help: 'discord.com/developers/applications → teu app → Bot → Reset Token.'
@@ -59,46 +60,6 @@ const SCHEMA = {
         { key: 'BAKERY_CHANNEL_ID', type: 'snowflake', label: 'Padaria', help: 'Padrão pro teu servidor. Cada servidor também pode usar !config padaria #canal.' },
         { key: 'WELCOME_GIF_URL', type: 'url', label: 'GIF de boas-vindas', help: 'Vazio = sorteia um dos GIFs do tema.' },
         { key: 'GOODBYE_GIF_URL', type: 'url', label: 'GIF de despedida' }
-      ]
-    },
-    {
-      id: 'musica',
-      title: 'Música (Lavalink)',
-      fields: [
-        {
-          key: 'LAVALINK_PASSWORD', type: 'secret', label: 'Senha do Lavalink',
-          help: 'Obrigatória pra música. Inventa uma senha forte — o Docker usa a mesma no Lavalink.'
-        },
-        { key: 'LAVALINK_DEFAULT_VOLUME', type: 'number', label: 'Volume inicial (%)', min: 1, max: 150, placeholder: '80' },
-        {
-          key: 'LAVALINK_SEARCH_SOURCE', type: 'select', label: 'Onde procurar músicas', def: 'ytsearch',
-          options: [['ytsearch', 'YouTube'], ['ytmsearch', 'YouTube Music'], ['scsearch', 'SoundCloud']]
-        },
-        {
-          key: 'MUSIC_FALLBACK_SOURCE', type: 'select', keepEmpty: true, label: 'Se uma faixa falhar', def: 'scsearch',
-          options: [['scsearch', 'Tentar no SoundCloud'], ['ytmsearch', 'Tentar no YouTube Music'], ['', 'Não tentar (pula)']]
-        },
-        { key: 'LAVALINK_HOST', type: 'text', label: 'Host do Lavalink', placeholder: '127.0.0.1', advanced: true, help: 'No Docker é ignorado (usa o container).' },
-        { key: 'LAVALINK_PORT', type: 'number', label: 'Porta do Lavalink', min: 1, max: 65535, placeholder: '2333', advanced: true },
-        { key: 'LAVALINK_SECURE', type: 'bool', on: 'true', off: 'false', def: false, label: 'Lavalink com TLS (wss)', advanced: true },
-        { key: 'LAVALINK_SEARCH_FALLBACKS', type: 'text', label: 'Ordem de busca de reserva', placeholder: 'ytsearch,ytmsearch,scsearch', advanced: true }
-      ]
-    },
-    {
-      id: 'youtube',
-      title: 'YouTube e Spotify',
-      note: 'Só valem no modo Docker (vão pro container do Lavalink). Detalhes: Morgana/docs/MUSICA-YOUTUBE.md',
-      fields: [
-        { key: 'YT_CIPHER_URL', type: 'url', label: 'Servidor de cipher do YouTube', placeholder: 'http://yt-cipher:8001 (padrão)' },
-        { key: 'YT_CIPHER_PASSWORD', type: 'secret', label: 'Senha do cipher' },
-        {
-          key: 'YOUTUBE_OAUTH_ENABLED', type: 'bool', on: 'true', off: 'false', def: false, label: 'Login no YouTube (OAuth)',
-          help: 'Use SÓ uma conta Google descartável — risco de ban.'
-        },
-        { key: 'YOUTUBE_OAUTH_REFRESH_TOKEN', type: 'secret', label: 'Refresh token do YouTube' },
-        { key: 'SPOTIFY_ENABLED', type: 'bool', on: 'true', off: 'false', def: false, label: 'Aceitar links do Spotify' },
-        { key: 'SPOTIFY_CLIENT_ID', type: 'text', label: 'Spotify Client ID', help: 'developer.spotify.com/dashboard → Create app.' },
-        { key: 'SPOTIFY_CLIENT_SECRET', type: 'secret', label: 'Spotify Client Secret' }
       ]
     },
     {
@@ -192,6 +153,13 @@ const SCHEMA = {
       ]
     },
     {
+      id: 'nome',
+      title: 'Nome',
+      fields: [
+        { key: 'BOT_NAME', type: 'text', label: 'Nome do bot', max: 32, placeholder: 'LiveBot', help: 'Como ele aparece no painel e no terminal. O nome no chat é o da conta da Twitch.' }
+      ]
+    },
+    {
       id: 'outros',
       title: 'Outros',
       advanced: true,
@@ -212,6 +180,7 @@ const SCHEMA = {
       id: 'conversa',
       title: 'Conversa',
       fields: [
+        { key: 'BOT_NAME', type: 'text', label: 'Nome do bot', max: 32, placeholder: 'Quirrel', help: 'Como ele se apresenta na conversa e no painel. Reinicia o bot pra valer.' },
         { key: 'USER_NAME', type: 'text', label: 'Como te chamar', max: 40, placeholder: 'viajante', help: 'O /nome no chat também muda.' },
         {
           key: 'QUIRREL_THEME', type: 'select', label: 'Cores', def: 'moss',

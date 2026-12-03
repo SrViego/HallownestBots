@@ -17,6 +17,14 @@ const { spawn, execFile } = require('node:child_process');
 const { BOTS } = require('./bots');
 const settingsApi = require('./settings');
 const twitchConnect = require('./twitch-connect');
+const hornet = require('./hornet');
+const discordApp = require('./discord-app');
+const knightChat = require('../../LiveBot/src/chat-settings');
+const knightCatalog = require('../../LiveBot/src/catalog');
+const knightMod = require('../../LiveBot/src/moderation');
+const { cleanKnightCustom } = require('./knight');
+const liveWatch = require('./live-watch');
+const KNIGHT_CMDS = path.join(__dirname, '..', '..', 'LiveBot', 'data', 'commands.json');
 
 const PORT = Number(process.env.PAINEL_PORT || 7777);
 const HOST = '127.0.0.1';
@@ -66,10 +74,12 @@ function readLiveState() {
     const c = s.counters || {};
     return {
       counters: { morte: Number(c.morte) || 0, win: Number(c.win) || 0, hype: Number(c.hype) || 0 },
-      game: s.brb ? 'Já volto' : s.currentGame || null
+      game: s.brb ? 'Já volto' : s.currentGame || null,
+      // próximos pedidos (overlay /pedidos)
+      requests: (Array.isArray(s.requests) ? s.requests : []).slice(0, 10).map((r) => ({ text: String(r.text || '').slice(0, 120), user: String(r.user || '').slice(0, 40) }))
     };
   } catch {
-    return { counters: { morte: 0, win: 0, hype: 0 }, game: null };
+    return { counters: { morte: 0, win: 0, hype: 0 }, game: null, requests: [] };
   }
 }
 
@@ -152,6 +162,10 @@ function feed(r, chunk, stream) {
 }
 
 function setStatus(r, status, extra = {}) {
+  if (r.bot.id === 'morgana' && status === 'running' && r.status !== 'running') {
+    discordApp.invalidate();
+    setTimeout(() => pollHornet().catch(() => {}), 8000);
+  }
   r.status = status;
   Object.assign(r, extra);
   broadcast('status', publicState(r));
@@ -175,9 +189,6 @@ function startLocal(r) {
   const [cmd, args] = r.bot.cmd;
   if (!fs.existsSync(path.join(r.bot.dir, 'node_modules')) && r.bot.id !== 'quirrel') {
     sys(r, '⚠ node_modules em falta — corre "npm install" na pasta do bot.');
-  }
-  if (r.bot.id === 'morgana') {
-    sys(r, 'ℹ modo local: a música precisa do Lavalink a correr à parte (ou usa o modo Docker).');
   }
   let proc;
   try {
@@ -211,6 +222,8 @@ function startLocal(r) {
         broadcast('counters', { bot: r.bot.id, counters: m.counters });
         // mais rápido que esperar o ficheiro
         pushOverlay({ ...readLiveState(), counters: { morte: 0, win: 0, hype: 0, ...m.counters } });
+      } else if (m.type === 'modlog' && m.entry) {
+        broadcast('modlog', { bot: r.bot.id, entry: m.entry });
       } else if (m.type === 'reply' && r.pending?.has(m.id)) {
         r.pending.get(m.id)(m);
         r.pending.delete(m.id);
@@ -480,6 +493,35 @@ function readBody(req, limit = 16 * 1024) {
   });
 }
 
+function parseEnvFile(file) {
+  const out = {};
+  try {
+    for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/)) {
+      const m = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*['"]?([^'"#\s]*)/);
+      if (m) out[m[1]] = m[2];
+    }
+  } catch {
+    /* sem .env */
+  }
+  return out;
+}
+
+/* estado ao vivo da Hornet (servidores reais, conectada?) — pro cartão Convite */
+let hornetLive = null;
+async function pollHornet() {
+  const r = runners.get('morgana');
+  if (r?.status !== 'running') {
+    hornetLive = null;
+    return;
+  }
+  try {
+    hornetLive = await hornet.call('GET', '/status');
+  } catch {
+    hornetLive = null;
+  }
+}
+setInterval(() => pollHornet().catch(() => {}), 20_000).unref();
+
 function botSummary(r) {
   let info = null;
   try {
@@ -487,6 +529,7 @@ function botSummary(r) {
   } catch (err) {
     info = { error: err.message };
   }
+  if (r.bot.id === 'morgana' && info && !info.error) info.live = hornetLive;
   return {
     id: r.bot.id,
     name: r.bot.name,
@@ -557,6 +600,29 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    /* ── Hornet: configurar servidores (proxy pra API interna da bot) ── */
+    const hm = p.match(/^\/api\/hornet\/(status|guilds)(?:\/(\d{17,20})(?:\/(settings|test|reaction-roles|giveaways))?)?$/);
+    if (hm) {
+      const [, what, gid, act] = hm;
+      try {
+        if (what === 'status' && !gid && req.method === 'GET') return send(res, 200, await hornet.call('GET', '/status'));
+        if (what === 'guilds' && !gid && req.method === 'GET') return send(res, 200, await hornet.call('GET', '/guilds'));
+        if (what === 'guilds' && gid && !act && req.method === 'GET') return send(res, 200, await hornet.call('GET', `/guilds/${gid}`));
+        if (what === 'guilds' && gid && act && req.method === 'POST') {
+          const body = await readBody(req, 256 * 1024);
+          const out = await hornet.call('POST', `/guilds/${gid}/${act}`, body);
+          if (act === 'settings') sys(runners.get('morgana'), `✎ servidor ${gid}: ${out.changed?.length ?? 0} ajuste(s) aplicados na hora`);
+          return send(res, 200, out);
+        }
+        return send(res, 405, { error: 'método' });
+      } catch (err) {
+        if (err instanceof hornet.HornetError) return send(res, err.status, { error: err.message, code: err.code });
+        throw err;
+      }
+    }
+
+    if (req.method === 'GET' && p === '/api/live') return send(res, 200, liveWatch.status());
+
     if (req.method === 'GET' && p === '/api/bots') {
       return send(res, 200, [...runners.values()].map(botSummary));
     }
@@ -571,6 +637,25 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET' && action === 'settings') {
         const s = settingsApi.getSettings(r.bot.id);
         return s ? send(res, 200, s) : send(res, 404, { error: 'sem ajustes' });
+      }
+      if (req.method === 'GET' && action === 'chat' && r.bot.id === 'livebot') {
+        let custom = {};
+        try {
+          custom = JSON.parse(fs.readFileSync(KNIGHT_CMDS, 'utf8'));
+        } catch {
+          /* sem comandos próprios */
+        }
+        const info = r.bot.info();
+        return send(res, 200, {
+          settings: knightChat.load(),
+          defaults: knightChat.DEFAULTS,
+          catalog: knightCatalog.CATALOG,
+          custom,
+          modlog: knightMod.readLog().slice(0, 100),
+          token: { state: info?.token?.state, missingModScopes: info?.token?.missingModScopes || [] },
+          bot: (parseEnvFile(path.join(r.bot.dir, '.env')).TWITCH_USERNAME || '').toLowerCase(),
+          running: r.status === 'running'
+        });
       }
       if (req.method === 'GET' && action === 'twitchauth' && r.bot.id === 'livebot') {
         return send(res, 200, twitchConnect.authUrl());
@@ -624,6 +709,53 @@ const server = http.createServer(async (req, res) => {
             }
             return send(res, 200, { ...out, running: r.status === 'running' });
           }
+          case 'chat': {
+            if (r.bot.id !== 'livebot') return send(res, 400, { error: 'só o Knight' });
+            const out = {};
+            if (body.settings) out.settings = knightChat.save(body.settings);
+            if (body.custom) {
+              out.custom = cleanKnightCustom(body.custom);
+              const tmp = `${KNIGHT_CMDS}.painel.tmp`;
+              fs.writeFileSync(tmp, `${JSON.stringify(out.custom, null, 2)}\n`);
+              fs.renameSync(tmp, KNIGHT_CMDS);
+            }
+            sys(r, '✎ chat do Knight atualizado pelo painel (vale na hora)');
+            return send(res, 200, { ok: true, ...out });
+          }
+          case 'chattest': {
+            // testa uma mensagem contra as regras que estão NA TELA (sem salvar)
+            if (r.bot.id !== 'livebot') return send(res, 400, { error: 'só o Knight' });
+            const M = knightChat.sanitize(body.settings || {}).moderation;
+            const text = String(body.text || '').slice(0, 500);
+            let hit = null;
+            if (M.spamBots && knightMod.isSpamBot(text, { extra: M.extraSpam })) hit = { reason: 'bot de venda de viewers/seguidores', action: M.spamAction };
+            else {
+              const w = knightMod.badWord(text, M.words);
+              if (w) hit = { reason: `palavra proibida (${w})`, action: M.wordsAction };
+              else if (M.links) {
+                const h = knightMod.badLink(text, M.allowedDomains);
+                if (h) hit = { reason: `link não permitido (${h})`, action: M.linksAction };
+              }
+            }
+            return send(res, 200, { hit, enabled: M.enabled });
+          }
+          case 'requests': {
+            if (r.bot.id !== 'livebot') return send(res, 400, { error: 'só o Knight' });
+            const op = body.op;
+            const at = Number(body.at);
+            if (!['clear', 'remove'].includes(op) || (op === 'remove' && !Number.isFinite(at))) {
+              return send(res, 400, { error: 'pedido inválido' });
+            }
+            if (r.proc) {
+              if (!r.proc.connected) return send(res, 409, { error: 'O Knight foi ligado antes desta função existir — clique em Renascer.' });
+              const out = await ipcRequest(r, { type: 'requests', op, at });
+              return send(res, out.ok ? 200 : 502, out.ok ? { ok: true, live: true } : { error: out.error });
+            }
+            if (r.status === 'starting' || r.status === 'stopping') return send(res, 409, { error: 'espere o bot terminar de ligar/desligar' });
+            const left = settingsApi.editLiveRequests(op, at);
+            sys(r, `✎ pedidos ${op === 'clear' ? 'zerados' : 'removido 1'} pelo painel (restam ${left})`);
+            return send(res, 200, { ok: true, live: false, left });
+          }
           case 'counter': {
             if (!r.bot.ipc) return send(res, 400, { error: 'este bot não tem contadores' });
             const { key, op } = body;
@@ -670,7 +802,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET') {
-      const rel = p === '/' ? 'index.html' : p === '/overlay' ? 'overlay.html' : p.slice(1);
+      const rel = p === '/' ? 'index.html' : p === '/overlay' ? 'overlay.html' : p === '/pedidos' ? 'pedidos.html' : p.slice(1);
       const file = path.resolve(PUBLIC, rel);
       if (!file.startsWith(PUBLIC + path.sep)) return send(res, 404, 'not found', 'text/plain');
       fs.readFile(file, (err, buf) => {
@@ -686,12 +818,139 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+/* ─────────────── painel inteiro pelo Tailscale (outros aparelhos teus) ───────────────
+ * Se existir a interface tailscale0, o painel também escuta no IP dela (100.x) — só quem está
+ * na TUA rede Tailscale chega lá. PAINEL_TAILSCALE=0 desliga. Checa a cada minuto
+ * (o Tailscale pode subir depois do painel).
+ */
+let tsServer = null;
+let tsIp = null;
+const tsHosts = new Set();
+function syncTailscale() {
+  if (process.env.PAINEL_TAILSCALE === '0') return;
+  const ip = (require('node:os').networkInterfaces().tailscale0 || []).find((i) => i.family === 'IPv4')?.address || null;
+  if (ip === tsIp) return;
+  if (tsServer) {
+    tsServer.close();
+    tsServer = null;
+  }
+  for (const h of tsHosts) ALLOWED_HOSTS.delete(h);
+  tsHosts.clear();
+  tsIp = ip;
+  if (!ip) return;
+  const add = (h) => {
+    tsHosts.add(h);
+    ALLOWED_HOSTS.add(h);
+  };
+  add(`${ip}:${PORT}`);
+  execFile('tailscale', ['status', '--json'], { timeout: 5000 }, (err, out) => {
+    try {
+      const name = JSON.parse(out).Self.DNSName.replace(/\.$/, '');
+      if (name) {
+        add(`${name}:${PORT}`);
+        add(`${name.split('.')[0]}:${PORT}`);
+      }
+    } catch {
+      /* sem MagicDNS: só pelo IP */
+    }
+  });
+  tsServer = http.createServer(server.listeners('request')[0]);
+  tsServer.on('error', (e) => console.error(`✗ Tailscale (${ip}:${PORT}): ${e.message}`));
+  tsServer.listen(PORT, ip, () => console.log(`  🔒 Painel pelo Tailscale → http://${ip}:${PORT}`));
+}
+setTimeout(syncTailscale, 2000).unref();
+setInterval(syncTailscale, 60_000).unref();
+
+/* ─────────────── overlay na rede local (OBS noutro PC) ───────────────
+ * Servidor separado, SÓ LEITURA: serve /overlay, os fontes e o estado dos
+ * contadores. Nada do painel (tokens, ações, bots) passa por aqui.
+ *   PAINEL_OVERLAY_PORT=7778  (0 desliga)
+ *   No outro PC, fonte Navegador no OBS: http://<IP-deste-PC>:7778/overlay
+ */
+
+const OVERLAY_PORT = Number(process.env.PAINEL_OVERLAY_PORT ?? 7778);
+
+function overlayOnly(req, res) {
+  if (req.method !== 'GET') return send(res, 405, { error: 'só leitura' });
+  const p = new URL(req.url, 'http://x').pathname;
+  if (p === '/api/overlay/state') return send(res, 200, readLiveState());
+  if (p === '/api/overlay/stream') {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+    res.write(`retry: 2000\n\nevent: state\ndata: ${JSON.stringify(readLiveState())}\n\n`);
+    overlayClients.add(res);
+    const ka = setInterval(() => res.write(': ka\n\n'), 25000);
+    req.on('close', () => {
+      clearInterval(ka);
+      overlayClients.delete(res);
+    });
+    return;
+  }
+  let rel = null;
+  if (p === '/' || p === '/overlay') rel = 'overlay.html';
+  else if (p === '/pedidos') rel = 'pedidos.html';
+  else if (/^\/fonts\/[\w.-]+\.woff2$/.test(p)) rel = p.slice(1);
+  if (!rel) return send(res, 404, 'not found', 'text/plain');
+  fs.readFile(path.join(PUBLIC, rel), (err, buf) => {
+    if (err) return send(res, 404, 'not found', 'text/plain');
+    send(res, 200, buf, MIME[path.extname(rel)] || 'application/octet-stream');
+  });
+}
+
+if (OVERLAY_PORT && OVERLAY_PORT !== PORT) {
+  const overlayServer = http.createServer(overlayOnly);
+  overlayServer.on('error', (err) => console.error(`✗ overlay na rede (porta ${OVERLAY_PORT}): ${err.message}`));
+  overlayServer.listen(OVERLAY_PORT, '0.0.0.0', () => {
+    const ips = Object.values(require('node:os').networkInterfaces())
+      .flat()
+      .filter((i) => i && i.family === 'IPv4' && !i.internal && !i.address.startsWith('172.'))
+      .map((i) => `http://${i.address}:${OVERLAY_PORT}/overlay`);
+    console.log(`  📺 Overlay p/ OBS noutro PC → ${ips.join('  ') || `porta ${OVERLAY_PORT}`}`);
+  });
+}
+
 server.on('error', (err) => {
   if (err.code === 'EADDRINUSE') {
     console.error(`✗ Porta ${PORT} ocupada — o painel já está aberto? (ou PAINEL_PORT=outra)`);
   } else console.error(err);
   process.exit(1);
 });
+
+/* ── live nova na Twitch → zera o que o Knight pediu + Hornet avisa no Discord ── */
+async function onLiveStart(stream) {
+  const results = {};
+  const knight = runners.get('livebot');
+  const ls = knightChat.load().liveStart;
+  const reset = { counters: ls.resetCounters, requests: ls.resetRequests, thanks: ls.resetThanks };
+  if (reset.counters || reset.requests || reset.thanks) {
+    try {
+      if (knight.proc?.connected) await ipcRequest(knight, { type: 'live-start', reset });
+      else settingsApi.resetLiveState(reset);
+      const what = Object.entries({ contadores: reset.counters, pedidos: reset.requests, agradecimentos: reset.thanks }).filter(([, v]) => v).map(([k]) => k);
+      sys(knight, `🔴 live nova — zerados: ${what.join(', ')}`);
+      results.knight = what;
+    } catch (err) {
+      results.knight = `erro: ${err.message}`;
+    }
+  }
+  const h = runners.get('morgana');
+  if (h.status === 'running') {
+    try {
+      const out = await hornet.call('POST', '/announce-live', { stream });
+      const ok = (out.results || []).filter((x) => x.ok).length;
+      sys(h, `🔴 live nova — aviso enviado em ${ok} servidor(es)`);
+      results.hornet = out.results;
+    } catch (err) {
+      sys(h, `⚠ live nova, mas não consegui avisar: ${err.message}`);
+      results.hornet = `erro: ${err.message}`;
+    }
+  } else results.hornet = 'Hornet desligada — sem aviso';
+  return results;
+}
+liveWatch.start({ onLiveStart });
+
+if (hornet.ensureToken()) {
+  sys(runners.get('morgana'), '🔑 senha da conexão painel ↔ Hornet criada — Renascer a Hornet uma vez pra ativar "Servidores"');
+}
 
 server.listen(PORT, HOST, () => {
   const url = `http://${HOST}:${PORT}`;

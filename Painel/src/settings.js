@@ -172,6 +172,40 @@ function readScenes() {
 const COUNTER_FORMATS = { morte: '💀 {n}', win: '🏆 {n}', hype: '🔥 {n}' };
 
 /** contador com o LiveBot DESLIGADO: edita data/state.json direto */
+/** Live nova com o Knight parado: zera o que foi escolhido em Chat → Ao começar a live. */
+function resetLiveState({ counters, requests, thanks } = {}) {
+  const file = path.join(LIVE, 'data', 'state.json');
+  let st = {};
+  try {
+    st = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    /* estado novo */
+  }
+  if (counters) st.counters = { morte: 0, win: 0, hype: 0 };
+  if (requests) st.requests = [];
+  if (thanks) st.thanks = { follow: 0, sub: 0, gift: 0, bits: 0, raid: 0, donation: 0 };
+  st.updatedAt = Date.now();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeAtomic(file, JSON.stringify(st, null, 2));
+}
+
+/** Fila de pedidos do Knight (bot parado): op 'clear' | 'remove' (at = hora do pedido). */
+function editLiveRequests(op, at) {
+  const file = path.join(LIVE, 'data', 'state.json');
+  let st = {};
+  try {
+    st = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    /* estado novo */
+  }
+  const list = Array.isArray(st.requests) ? st.requests : [];
+  st.requests = op === 'clear' ? [] : list.filter((r) => r.at !== at);
+  st.updatedAt = Date.now();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeAtomic(file, JSON.stringify(st, null, 2));
+  return st.requests.length;
+}
+
 function editLiveCounter(key, op) {
   const file = path.join(LIVE, 'data', 'state.json');
   let st = {};
@@ -349,4 +383,4 @@ async function testObs({ password } = {}) {
   }
 }
 
-module.exports = { getSettings, saveSettings, testObs, editLiveCounter, quoteEnv, setEnvValues, normalizeField, displayField };
+module.exports = { getSettings, saveSettings, testObs, editLiveCounter, editLiveRequests, resetLiveState, quoteEnv, setEnvValues, normalizeField, displayField };
