@@ -5,6 +5,9 @@
  * usando o TWITCH_CLIENT_ID + TWITCH_OAUTH do LiveBot/.env. Quando aparece uma live NOVA
  * (id diferente da última), chama onLiveStart(stream) uma vez só.
  * O estado fica em Painel/data/live.json (reiniciar o painel no meio da live não repete o aviso).
+ *
+ * Token vencido (401) com o Knight DESLIGADO: renova sozinho com TWITCH_REFRESH_TOKEN +
+ * TWITCH_CLIENT_SECRET e grava no .env do Knight (com ele ligado, quem renova é ele).
  */
 
 const fs = require('node:fs');
@@ -46,12 +49,31 @@ function save(st) {
 
 let st = load();
 
+/** Renova o token do Knight (mesmo fluxo do LiveBot/src/twitch-auth.js). Devolve o token novo ou null. */
+async function refreshToken(env, fetchImpl, writeEnv) {
+  const id = String(env.TWITCH_CLIENT_ID || '').trim();
+  const secret = String(env.TWITCH_CLIENT_SECRET || '').trim();
+  const refresh = String(env.TWITCH_REFRESH_TOKEN || '').trim();
+  if (!id || !secret || !refresh) return null;
+  const res = await fetchImpl('https://id.twitch.tv/oauth2/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refresh, client_id: id, client_secret: secret }).toString(),
+    signal: AbortSignal.timeout(10_000)
+  });
+  if (!res.ok) return null;
+  const j = await res.json();
+  if (!j.access_token) return null;
+  writeEnv({ TWITCH_OAUTH: `oauth:${j.access_token}`, ...(j.refresh_token ? { TWITCH_REFRESH_TOKEN: j.refresh_token } : {}) });
+  return j.access_token;
+}
+
 /** Uma checagem. Exportada pra testes. */
-async function check({ onLiveStart, fetchImpl = fetch } = {}) {
+async function check({ onLiveStart, fetchImpl = fetch, canRefresh = () => true, writeEnv = defaultWriteEnv } = {}) {
   const env = readEnv();
   const channel = String(env.TWITCH_CHANNEL || '').replace(/^#/, '').toLowerCase();
   const clientId = String(env.TWITCH_CLIENT_ID || '').trim();
-  const token = String(env.TWITCH_OAUTH || '').replace(/^oauth:/i, '').trim();
+  let token = String(env.TWITCH_OAUTH || '').replace(/^oauth:/i, '').trim();
   st.channel = channel || null;
   st.checkedAt = Date.now();
   if (!channel || !clientId || !token) {
@@ -61,11 +83,21 @@ async function check({ onLiveStart, fetchImpl = fetch } = {}) {
   }
   let j;
   try {
-    const res = await fetchImpl(`https://api.twitch.tv/helix/streams?user_login=${encodeURIComponent(channel)}`, {
-      headers: { 'Client-ID': clientId, Authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(10_000)
-    });
-    if (res.status === 401) throw new Error('token do Knight inválido/vencido');
+    const ask = () =>
+      fetchImpl(`https://api.twitch.tv/helix/streams?user_login=${encodeURIComponent(channel)}`, {
+        headers: { 'Client-ID': clientId, Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(10_000)
+      });
+    let res = await ask();
+    if (res.status === 401 && canRefresh()) {
+      const fresh = await refreshToken(env, fetchImpl, writeEnv).catch(() => null);
+      if (fresh) {
+        token = fresh;
+        st.renewedAt = Date.now();
+        res = await ask();
+      }
+    }
+    if (res.status === 401) throw new Error('token do Knight inválido/vencido (renove em Knight → Token da Twitch)');
     if (!res.ok) throw new Error(`Twitch respondeu ${res.status}`);
     j = await res.json();
   } catch (err) {
@@ -100,6 +132,10 @@ async function check({ onLiveStart, fetchImpl = fetch } = {}) {
     save(st);
   }
   return st;
+}
+
+function defaultWriteEnv(updates) {
+  require('./settings').setEnvValues(ENV, updates);
 }
 
 function status() {

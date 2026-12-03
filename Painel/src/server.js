@@ -946,7 +946,8 @@ async function onLiveStart(stream) {
   } else results.hornet = 'Hornet desligada — sem aviso';
   return results;
 }
-liveWatch.start({ onLiveStart });
+// com o Knight ligado é ele quem renova o token (os dois não disputam o refresh token)
+liveWatch.start({ onLiveStart, canRefresh: () => !runners.get('livebot').proc });
 
 if (hornet.ensureToken()) {
   sys(runners.get('morgana'), '🔑 senha da conexão painel ↔ Hornet criada — Renascer a Hornet uma vez pra ativar "Servidores"');
