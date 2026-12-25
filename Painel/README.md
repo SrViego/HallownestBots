@@ -8,9 +8,14 @@ npm start          # → http://127.0.0.1:7777
 npm run open       # idem, e abre o navegador
 npm test           # testes (node --test)
 npm run lint       # ESLint
+npm run check      # node --check no servidor e no front-end
 ```
 
 Sem dependências em tempo de execução (só Node ≥ 20); ESLint é só pra desenvolvimento.
+
+**CI:** o workflow `.github/workflows/ci.yml` deste repo roda em push na `main` e em pull requests.
+Ele baixa os submódulos (os testes usam `LiveBot/src/catalog`) e executa, em `Painel/`:
+`npm ci` → `npm run lint` → `npm run check` → `npm test` (Node 22).
 
 ## Onde ele escuta
 
